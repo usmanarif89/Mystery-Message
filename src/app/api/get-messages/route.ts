@@ -1,0 +1,57 @@
+import { getServerSession } from "next-auth";
+import { authOptions } from "../auth/[...nextauth]/options";
+import { User } from "next-auth";
+import { connectToDatabase } from "@/lib/db";
+import UserModel from "@/model/User";
+import mongoose from "mongoose";
+
+export async function GET(request: Request) {
+  await connectToDatabase();
+  const session = await getServerSession(authOptions);
+  const user: User = session?.user as User;
+  // console.log(user as User)
+  if (!session || !session.user) {
+    return Response.json(
+      {
+        success: false,
+        message: "Not Authenticated",
+      },
+      { status: 401 },
+    );
+  }
+  const userId = new mongoose.Types.ObjectId(user._id)
+  try {
+    const Newuser = await UserModel.aggregate([
+      { $match: {_id:userId} },
+      { $unwind: "$messages" }, //unwind only messages so every msg show separated
+      { $sort: { "messages.createdAt": -1 } }, //in acending or decending order
+      { $group: { _id: "$_id", messages: { $push: "$messages" } } }, //combine id amd msgs to show together
+    ]);
+    if (!Newuser || Newuser.length === 0) {
+      return Response.json(
+        {
+          success: false,
+          message: "user not found or there is no post",
+        },
+        { status: 401 },
+      );
+    }
+     return Response.json( 
+          {
+            success: true,
+            messages:Newuser[0].messages        //taking msgs from first object
+          },
+          { status: 200 },
+        );
+        
+  } catch (error) {
+    console.log(error)
+     return Response.json( 
+          {
+            success: false,
+            message: "Unexpected Error",
+          },
+          { status: 500 },
+        );
+  }
+}
